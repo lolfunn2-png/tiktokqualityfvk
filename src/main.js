@@ -1,7 +1,5 @@
 import './style.css';
 import { FFmpeg } from '@ffmpeg/ffmpeg';
-import ffmpegCoreURL from '@ffmpeg/core/dist/umd/ffmpeg-core.js?url';
-import ffmpegWasmURL from '@ffmpeg/core/dist/umd/ffmpeg-core.wasm?url';
 
 const $ = (id) => document.getElementById(id);
 const input = $('videoInput');
@@ -94,7 +92,10 @@ async function loadFfmpeg() {
       if (busy) setStatus('Mengonversi HEVC ke H.264…', 'Sedang membuat salinan AVC agar metode metadata asli dapat memprosesnya.', 10 + Math.max(0, Math.min(1, progress)) * 22);
     });
     setStatus('Memuat mesin FFmpeg…', 'Memuat core JavaScript dan WebAssembly dari aset website sendiri.', 12);
-    await ffmpeg.load({ coreURL: ffmpegCoreURL, wasmURL: ffmpegWasmURL });
+    const assetBase = new URL(import.meta.env.BASE_URL, window.location.href);
+    const coreURL = new URL('ffmpeg/ffmpeg-core.js', assetBase).href;
+    const wasmURL = new URL('ffmpeg/ffmpeg-core.wasm', assetBase).href;
+    await ffmpeg.load({ coreURL, wasmURL });
     setStatus('Konverter siap', 'FFmpeg berhasil dimuat.', 32);
     return ffmpeg;
   })().catch(error => { ffmpegPromise = null; throw error; });
