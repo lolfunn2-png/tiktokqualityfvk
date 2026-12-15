@@ -34,3 +34,8 @@ MOV support uses FFmpeg.wasm to remux the QuickTime container into MP4; MOV H.26
 ## Attribution and license
 
 The upstream project is Copyright (c) 2026 Bastien GIMBERT and is distributed under the MIT License. The upstream MIT license is included in `LICENSE`. The Python implementation under `public/python/tiktok_quality/` is adapted from that project. The browser UI and integration code in this repository are provided under MIT as well.
+
+
+### Perbaikan pemuatan FFmpeg
+
+Pustaka JavaScript `@ffmpeg/ffmpeg` kini dibundel saat build aplikasi Vite, bukan diimpor langsung dari CDN saat tombol proses ditekan. Ini menghindari aplikasi berhenti pada tahap awal pemuatan modul (misalnya 8%). File core JavaScript dan WebAssembly FFmpeg tetap diunduh dari jsDelivr ketika konversi HEVC/MOV memerlukannya.
