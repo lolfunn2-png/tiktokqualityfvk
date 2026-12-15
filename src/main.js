@@ -14,6 +14,7 @@ const downloadBtn = $('downloadBtn');
 let selectedFile = null;
 let outputUrl = null;
 let pyodidePromise = null;
+let ffmpegPromise = null;
 let busy = false;
 
 const formatBytes = (bytes) => {
@@ -28,6 +29,15 @@ function setStatus(title, detail = '', value = null) {
 function resetResult() {
   result.classList.add('hidden'); if (outputUrl) URL.revokeObjectURL(outputUrl); outputUrl = null;
 }
+function containsAscii(bytes, text) {
+  const needle = new TextEncoder().encode(text);
+  outer: for (let i = 0; i <= bytes.length - needle.length; i++) {
+    for (let j = 0; j < needle.length; j++) if (bytes[i + j] !== needle[j]) continue outer;
+    return true;
+  }
+  return false;
+}
+function isHevc(bytes) { return containsAscii(bytes, 'hvc1') || containsAscii(bytes, 'hev1'); }
 input.addEventListener('change', () => {
   selectedFile = input.files?.[0] ?? null; resetResult();
   if (!selectedFile) { fileInfo.classList.add('hidden'); convertBtn.disabled = true; return; }
@@ -38,7 +48,7 @@ input.addEventListener('change', () => {
 });
 $('dropzone').addEventListener('dragover', e => e.preventDefault());
 $('dropzone').addEventListener('drop', e => {
-  e.preventDefault(); const f = e.dataTransfer?.files?.[0]; if (!f || !/\.mp4$/i.test(f.name)) return;
+  e.preventDefault(); const f = e.dataTransfer?.files?.[0]; if (!f || !/\.(mp4|m4v)$/i.test(f.name)) return;
   const dt = new DataTransfer(); dt.items.add(f); input.files = dt.files; input.dispatchEvent(new Event('change'));
 });
 
@@ -54,8 +64,7 @@ async function loadPython() {
     setStatus('Memuat runtime Python…', 'Pertama kali perlu mengunduh runtime WebAssembly. Tetap buka halaman.', 4);
     const script = document.createElement('script');
     script.src = 'https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js';
-    script.crossOrigin = 'anonymous';
-    document.head.appendChild(script);
+    script.crossOrigin = 'anonymous'; document.head.appendChild(script);
     await new Promise((resolve, reject) => { script.onload = resolve; script.onerror = () => reject(new Error('Runtime Python gagal dimuat. Periksa koneksi internet.')); });
     const py = await window.loadPyodide({ indexURL: 'https://cdn.jsdelivr.net/pyodide/v0.27.7/full/' });
     py.FS.mkdirTree('/app/tiktok_quality/mp4');
@@ -72,37 +81,81 @@ async function loadPython() {
   })().catch(error => { pyodidePromise = null; throw error; });
   return pyodidePromise;
 }
+async function loadFfmpeg() {
+  if (ffmpegPromise) return ffmpegPromise;
+  ffmpegPromise = (async () => {
+    setStatus('Menyiapkan konverter HEVC…', 'FFmpeg WebAssembly diunduh saat pertama kali diperlukan.', 8);
+    const { FFmpeg } = await import('https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.15/dist/esm/index.js');
+    const { toBlobURL } = await import('https://cdn.jsdelivr.net/npm/@ffmpeg/util@0.12.2/dist/esm/index.js');
+    const ffmpeg = new FFmpeg();
+    ffmpeg.on('progress', ({ progress }) => {
+      if (busy) setStatus('Mengonversi HEVC ke H.264…', 'Sedang membuat salinan AVC agar metode metadata asli dapat memprosesnya.', 10 + Math.max(0, Math.min(1, progress)) * 22);
+    });
+    const base = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd';
+    const coreURL = await toBlobURL(`${base}/ffmpeg-core.js`, 'text/javascript');
+    const wasmURL = await toBlobURL(`${base}/ffmpeg-core.wasm`, 'application/wasm');
+    await ffmpeg.load({ coreURL, wasmURL });
+    return ffmpeg;
+  })().catch(error => { ffmpegPromise = null; throw error; });
+  return ffmpegPromise;
+}
+async function convertHevcToAvc(sourceBytes) {
+  const ffmpeg = await loadFfmpeg();
+  const inputName = 'source-hevc.mp4';
+  const outputName = 'converted-avc.mp4';
+  await ffmpeg.writeFile(inputName, sourceBytes);
+  setStatus('Mengonversi HEVC ke H.264…', 'Video akan di-encode ulang dengan kualitas tinggi. Ini membutuhkan waktu dan ruang memori.', 12);
+  const code = await ffmpeg.exec([
+    '-i', inputName,
+    '-map', '0:v:0', '-map', '0:a?',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '16',
+    '-pix_fmt', 'yuv420p', '-tag:v', 'avc1',
+    '-c:a', 'aac', '-b:a', '192k',
+    '-movflags', '+faststart', '-y', outputName,
+  ]);
+  if (code !== 0) throw new Error('FFmpeg gagal mengonversi HEVC. Coba video yang lebih pendek atau MP4 HEVC standar.');
+  const out = await ffmpeg.readFile(outputName);
+  await ffmpeg.deleteFile(inputName); await ffmpeg.deleteFile(outputName);
+  return new Uint8Array(out);
+}
 
 convertBtn.addEventListener('click', async () => {
   if (!selectedFile || busy) return;
-  if (!/\.mp4$/i.test(selectedFile.name)) { setStatus('Format belum didukung', 'Pilih file MP4 H.264/AVC.', 0); return; }
-  if (selectedFile.size > 180 * 1024 * 1024) {
-    setStatus('File terlalu besar untuk ponsel', 'Batas aman awal 180 MB karena proses membutuhkan beberapa salinan data di memori. Coba file yang lebih kecil atau gunakan komputer.', 0); return;
+  if (!/\.(mp4|m4v)$/i.test(selectedFile.name)) { setStatus('Format belum didukung', 'Pilih file MP4 atau M4V.', 0); return; }
+  if (selectedFile.size > 120 * 1024 * 1024) {
+    setStatus('File terlalu besar untuk proses browser', 'Batas input 120 MB, terutama karena konversi HEVC membutuhkan memori tambahan. Coba klip lebih pendek atau gunakan komputer.', 0); return;
   }
   busy = true; convertBtn.disabled = true; resetResult();
   const inputPath = '/tmp/tiktok-quality-input.mp4'; const outputPath = '/tmp/tiktok-quality-output.mp4';
   try {
+    const originalBytes = new Uint8Array(await selectedFile.arrayBuffer());
+    const hevc = isHevc(originalBytes);
+    let workingBytes = originalBytes;
+    let converted = false;
+    if (hevc) {
+      setStatus('Video HEVC terdeteksi', 'Mengonversi ke H.264/AVC terlebih dahulu. File asli tidak diubah.', 6);
+      workingBytes = await convertHevcToAvc(originalBytes);
+      converted = true;
+    }
     const py = await loadPython();
-    setStatus('Membaca MP4…', 'Memeriksa struktur kontainer video.', 18);
-    const bytes = new Uint8Array(await selectedFile.arrayBuffer());
-    py.FS.writeFile(inputPath, bytes);
+    setStatus('Membaca MP4…', 'Memeriksa struktur kontainer video.', 38);
+    py.FS.writeFile(inputPath, workingBytes);
     const multiplier = Number($('multiplier').value);
-    setStatus('Menjalankan transformasi metadata…', 'Tidak ada proses re-encode; tunggu sampai selesai dan jangan tutup tab.', 35);
+    setStatus('Menjalankan transformasi metadata…', 'Tidak ada re-encode pada tahap metadata; jangan tutup tab.', 48);
     py.globals.set('input_path_js', inputPath); py.globals.set('output_path_js', outputPath); py.globals.set('multiplier_js', multiplier);
     const json = await py.runPythonAsync(`import json\nstats = transform(input_path_js, output_path_js, multiplier=multiplier_js, verbose=False)\njson.dumps(stats)`);
     setStatus('Menyiapkan file hasil…', 'Menyalin MP4 hasil transformasi.', 90);
-    const out = py.FS.readFile(outputPath);
-    const copy = new Uint8Array(out.length); copy.set(out);
+    const out = py.FS.readFile(outputPath); const copy = new Uint8Array(out.length); copy.set(out);
     const blob = new Blob([copy], { type: 'video/mp4' }); outputUrl = URL.createObjectURL(blob);
-    downloadBtn.href = outputUrl; downloadBtn.download = `${selectedFile.name.replace(/\.mp4$/i, '')}-tiktok-quality.mp4`;
+    downloadBtn.href = outputUrl; downloadBtn.download = `${selectedFile.name.replace(/\.(mp4|m4v)$/i, '')}-tiktok-quality.mp4`;
     const stats = JSON.parse(json);
-    $('resultInfo').textContent = `${formatBytes(blob.size)} · ${stats.original_frames.toLocaleString('id-ID')} frame asli → ${stats.declared_frames.toLocaleString('id-ID')} frame terdeklarasi (${stats.multiplier}×)`;
+    $('resultInfo').textContent = `${formatBytes(blob.size)} · ${stats.original_frames.toLocaleString('id-ID')} frame asli → ${stats.declared_frames.toLocaleString('id-ID')} frame terdeklarasi (${stats.multiplier}×)` + (converted ? ' · HEVC dikonversi ke H.264 (re-encode)' : ' · H.264 asli');
     result.classList.remove('hidden');
-    setStatus('Transformasi selesai', 'Simpan file lalu unggah secara manual lewat aplikasi TikTok.', 100);
+    setStatus('Transformasi selesai', converted ? 'Simpan hasilnya lalu upload manual ke TikTok. Perhatikan: konversi HEVC ke H.264 meng-encode ulang video.' : 'Simpan file lalu unggah secara manual lewat aplikasi TikTok.', 100);
   } catch (error) {
     console.error(error);
     const message = String(error?.message || error).replace(/^PythonError:\s*/, '').slice(0, 350);
-    setStatus('Transformasi gagal', `${message} Pastikan file MP4 memakai H.264/AVC dan struktur MP4 yang didukung.`, 0);
+    setStatus('Transformasi gagal', `${message} File HEVC akan dikonversi otomatis; jika tetap gagal, struktur MP4 mungkin belum didukung.`, 0);
   } finally {
     try { const py = await pyodidePromise; py.FS.unlink(inputPath); } catch {}
     try { const py = await pyodidePromise; py.FS.unlink(outputPath); } catch {}
