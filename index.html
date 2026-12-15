@@ -13,7 +13,7 @@
     <main>
       <section class="intro"><p class="eyebrow">ORIGINAL METADATA METHOD</p><h2>Prepare video for<br /><span>TikTok upload.</span></h2><p class="subtext">Port browser dari metode tiktok-quality: mengubah struktur metadata MP4 dan menambahkan filler NALU. Tidak melakukan re-encode video.</p></section>
       <section class="panel">
-        <label class="dropzone" for="videoInput" id="dropzone"><span class="upload-icon">↑</span><strong>Pilih video MP4</strong><span class="muted">Utamakan MP4 H.264 / AVC. File diproses di perangkat.</span><span class="choose">Pilih dari perangkat</span></label>
+        <label class="dropzone" for="videoInput" id="dropzone"><span class="upload-icon">↑</span><strong>Pilih video MP4</strong><span class="muted">MP4 H.264 / AVC dan HEVC / H.265. File diproses di perangkat.</span><span class="choose">Pilih dari perangkat</span></label>
         <input id="videoInput" type="file" accept="video/mp4,.mp4,.m4v" hidden />
         <div id="fileInfo" class="file-info hidden"></div>
         <div class="settings">
@@ -27,9 +27,9 @@
         <div id="result" class="result hidden"><div class="success-mark">✓</div><div class="result-copy"><strong>File hasil transformasi siap</strong><span id="resultInfo" class="muted"></span></div><a id="downloadBtn" class="download" download="tiktok-quality.mp4">Simpan MP4</a></div>
       </section>
       <section class="steps"><h3>Setelah diproses</h3><ol><li>Simpan MP4 hasil transformasi ke perangkat.</li><li>Buka aplikasi TikTok dan pilih file hasil tadi dari galeri.</li><li>Aktifkan opsi unggahan berkualitas tinggi jika tersedia.</li></ol></section>
-      <aside class="notice"><strong>Penting — baca sebelum mencoba</strong><p>Ini adalah eksperimen metadata yang sama jenisnya dengan repositori asal, bukan peningkat kualitas gambar. 30 FPS tidak berubah menjadi 60 FPS sungguhan dan resolusi tidak bertambah. TikTok dapat mengabaikan trik ini, memproses ulang file, atau menolak hasilnya. Karena sampel ghost memang bukan frame visual normal, beberapa pemutar video dapat menampilkan peringatan atau gagal memutarnya. Gunakan salinan video, uji dengan klip non-pribadi, dan simpan file asli. Dukungan file bergantung pada struktur MP4; file HEVC/H.265, variable frame rate, atau MP4 tertentu bisa gagal. Pemrosesan Python/WebAssembly dapat berat di ponsel.</p></aside>
+      <aside class="notice"><strong>Penting — baca sebelum mencoba</strong><p>Ini adalah eksperimen metadata yang sama jenisnya dengan repositori asal, bukan peningkat kualitas gambar. 30 FPS tidak berubah menjadi 60 FPS sungguhan dan resolusi tidak bertambah. TikTok dapat mengabaikan trik ini, memproses ulang file, atau menolak hasilnya. Karena sampel ghost memang bukan frame visual normal, beberapa pemutar video dapat menampilkan peringatan atau gagal memutarnya. Gunakan salinan video, uji dengan klip non-pribadi, dan simpan file asli. File HEVC/H.265 otomatis dikonversi ke H.264 sebelum transformasi. Konversi ini melakukan re-encode sehingga dapat mengubah kualitas, ukuran, warna/HDR, dan memerlukan memori besar. Video H.264 asli tidak di-encode ulang. Struktur MP4 tertentu tetap bisa gagal. Pemrosesan WebAssembly berat di ponsel.</p></aside>
     </main>
-    <footer>Local processing via Pyodide · No TikTok login · Based on BastienGimbert/tiktok-quality (MIT)</footer>
+    <footer>Local processing via WebAssembly · No TikTok login · Based on BastienGimbert/tiktok-quality (MIT)</footer>
   </div>
   <script type="module" src="./src/main.js"></script>
 </body>
