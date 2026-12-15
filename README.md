@@ -44,3 +44,7 @@ Pustaka JavaScript `@ffmpeg/ffmpeg` kini dibundel saat build aplikasi Vite, buka
 ### Perbaikan pemuatan FFmpeg
 
 FFmpeg core JavaScript dan WebAssembly sekarang dibundel sebagai aset Vite same-origin melalui dependensi `@ffmpeg/core`, bukan diunduh menjadi Blob URL dari CDN saat tombol proses ditekan. Ini menghindari kegagalan impor `ffmpeg-core.js` pada browser yang membatasi impor modul dari Blob URL. Pastikan proses build/deploy menjalankan `npm install` atau `npm ci` agar `@ffmpeg/core` ikut terpasang.
+
+### Catatan build FFmpeg (perbaikan)
+
+Build menyalin `ffmpeg-core.js` dan `ffmpeg-core.wasm` langsung dari folder paket `node_modules/@ffmpeg/core/dist/umd` ke `public/ffmpeg/` melalui `scripts/copy-ffmpeg-core.mjs`, lalu menjalankan Vite. Ini menghindari deep import `@ffmpeg/core/dist/umd/...` yang ditolak oleh aturan `exports` paket npm. Pastikan dependency `@ffmpeg/core` terpasang sebelum menjalankan `npm run build`.
