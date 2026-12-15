@@ -39,3 +39,8 @@ The upstream project is Copyright (c) 2026 Bastien GIMBERT and is distributed un
 ### Perbaikan pemuatan FFmpeg
 
 Pustaka JavaScript `@ffmpeg/ffmpeg` kini dibundel saat build aplikasi Vite, bukan diimpor langsung dari CDN saat tombol proses ditekan. Ini menghindari aplikasi berhenti pada tahap awal pemuatan modul (misalnya 8%). File core JavaScript dan WebAssembly FFmpeg tetap diunduh dari jsDelivr ketika konversi HEVC/MOV memerlukannya.
+
+
+### Perbaikan pemuatan FFmpeg
+
+FFmpeg core JavaScript dan WebAssembly sekarang dibundel sebagai aset Vite same-origin melalui dependensi `@ffmpeg/core`, bukan diunduh menjadi Blob URL dari CDN saat tombol proses ditekan. Ini menghindari kegagalan impor `ffmpeg-core.js` pada browser yang membatasi impor modul dari Blob URL. Pastikan proses build/deploy menjalankan `npm install` atau `npm ci` agar `@ffmpeg/core` ikut terpasang.
