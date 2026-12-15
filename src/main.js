@@ -38,6 +38,7 @@ function containsAscii(bytes, text) {
   return false;
 }
 function isHevc(bytes) { return containsAscii(bytes, 'hvc1') || containsAscii(bytes, 'hev1'); }
+function isMovFile(file) { return /\.mov$/i.test(file.name); }
 input.addEventListener('change', () => {
   selectedFile = input.files?.[0] ?? null; resetResult();
   if (!selectedFile) { fileInfo.classList.add('hidden'); convertBtn.disabled = true; return; }
@@ -48,7 +49,7 @@ input.addEventListener('change', () => {
 });
 $('dropzone').addEventListener('dragover', e => e.preventDefault());
 $('dropzone').addEventListener('drop', e => {
-  e.preventDefault(); const f = e.dataTransfer?.files?.[0]; if (!f || !/\.(mp4|m4v)$/i.test(f.name)) return;
+  e.preventDefault(); const f = e.dataTransfer?.files?.[0]; if (!f || !/\.(mp4|m4v|mov)$/i.test(f.name)) return;
   const dt = new DataTransfer(); dt.items.add(f); input.files = dt.files; input.dispatchEvent(new Event('change'));
 });
 
@@ -99,21 +100,33 @@ async function loadFfmpeg() {
   })().catch(error => { ffmpegPromise = null; throw error; });
   return ffmpegPromise;
 }
+async function normalizeMovToMp4(sourceBytes, hevc) {
+  const ffmpeg = await loadFfmpeg();
+  const inputName = 'source-video.mov';
+  const outputName = 'normalized-video.mp4';
+  await ffmpeg.writeFile(inputName, sourceBytes);
+  setStatus(hevc ? 'Mengonversi MOV HEVC ke H.264…' : 'Menyiapkan kontainer MOV…', hevc ? 'Video di-encode ulang ke AVC agar kompatibel dengan metode metadata.' : 'Video H.264 dipindahkan ke kontainer MP4 tanpa encode ulang.', 12);
+  const args = ['-i', inputName, '-map', '0:v:0', '-map', '0:a?'];
+  if (hevc) {
+    args.push('-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '16', '-pix_fmt', 'yuv420p', '-tag:v', 'avc1');
+  } else {
+    args.push('-c:v', 'copy');
+  }
+  args.push('-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-f', 'mp4', '-y', outputName);
+  const code = await ffmpeg.exec(args);
+  if (code !== 0) throw new Error('Gagal menyiapkan video MOV. Coba ekspor ulang sebagai MP4 H.264 atau gunakan klip lebih pendek.');
+  const out = await ffmpeg.readFile(outputName);
+  await ffmpeg.deleteFile(inputName); await ffmpeg.deleteFile(outputName);
+  return new Uint8Array(out);
+}
 async function convertHevcToAvc(sourceBytes) {
   const ffmpeg = await loadFfmpeg();
   const inputName = 'source-hevc.mp4';
   const outputName = 'converted-avc.mp4';
   await ffmpeg.writeFile(inputName, sourceBytes);
   setStatus('Mengonversi HEVC ke H.264…', 'Video akan di-encode ulang dengan kualitas tinggi. Ini membutuhkan waktu dan ruang memori.', 12);
-  const code = await ffmpeg.exec([
-    '-i', inputName,
-    '-map', '0:v:0', '-map', '0:a?',
-    '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '16',
-    '-pix_fmt', 'yuv420p', '-tag:v', 'avc1',
-    '-c:a', 'aac', '-b:a', '192k',
-    '-movflags', '+faststart', '-y', outputName,
-  ]);
-  if (code !== 0) throw new Error('FFmpeg gagal mengonversi HEVC. Coba video yang lebih pendek atau MP4 HEVC standar.');
+  const code = await ffmpeg.exec(['-i', inputName, '-map', '0:v:0', '-map', '0:a?', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '16', '-pix_fmt', 'yuv420p', '-tag:v', 'avc1', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-y', outputName]);
+  if (code !== 0) throw new Error('FFmpeg gagal mengonversi HEVC. Coba video yang lebih pendek atau ekspor ulang sebagai MP4.');
   const out = await ffmpeg.readFile(outputName);
   await ffmpeg.deleteFile(inputName); await ffmpeg.deleteFile(outputName);
   return new Uint8Array(out);
@@ -121,7 +134,7 @@ async function convertHevcToAvc(sourceBytes) {
 
 convertBtn.addEventListener('click', async () => {
   if (!selectedFile || busy) return;
-  if (!/\.(mp4|m4v)$/i.test(selectedFile.name)) { setStatus('Format belum didukung', 'Pilih file MP4 atau M4V.', 0); return; }
+  if (!/\.(mp4|m4v|mov)$/i.test(selectedFile.name)) { setStatus('Format belum didukung', 'Pilih file MP4, M4V, atau MOV.', 0); return; }
   if (selectedFile.size > 120 * 1024 * 1024) {
     setStatus('File terlalu besar untuk proses browser', 'Batas input 120 MB, terutama karena konversi HEVC membutuhkan memori tambahan. Coba klip lebih pendek atau gunakan komputer.', 0); return;
   }
@@ -132,7 +145,13 @@ convertBtn.addEventListener('click', async () => {
     const hevc = isHevc(originalBytes);
     let workingBytes = originalBytes;
     let converted = false;
-    if (hevc) {
+    let normalizedMov = false;
+    if (isMovFile(selectedFile)) {
+      setStatus('File MOV terdeteksi', 'Menyiapkan kontainer MP4 agar dapat dibaca oleh pemroses.', 6);
+      workingBytes = await normalizeMovToMp4(originalBytes, hevc);
+      converted = hevc;
+      normalizedMov = true;
+    } else if (hevc) {
       setStatus('Video HEVC terdeteksi', 'Mengonversi ke H.264/AVC terlebih dahulu. File asli tidak diubah.', 6);
       workingBytes = await convertHevcToAvc(originalBytes);
       converted = true;
@@ -147,15 +166,15 @@ convertBtn.addEventListener('click', async () => {
     setStatus('Menyiapkan file hasil…', 'Menyalin MP4 hasil transformasi.', 90);
     const out = py.FS.readFile(outputPath); const copy = new Uint8Array(out.length); copy.set(out);
     const blob = new Blob([copy], { type: 'video/mp4' }); outputUrl = URL.createObjectURL(blob);
-    downloadBtn.href = outputUrl; downloadBtn.download = `${selectedFile.name.replace(/\.(mp4|m4v)$/i, '')}-tiktok-quality.mp4`;
+    downloadBtn.href = outputUrl; downloadBtn.download = `${selectedFile.name.replace(/\.(mp4|m4v|mov)$/i, '')}-tiktok-quality.mp4`;
     const stats = JSON.parse(json);
-    $('resultInfo').textContent = `${formatBytes(blob.size)} · ${stats.original_frames.toLocaleString('id-ID')} frame asli → ${stats.declared_frames.toLocaleString('id-ID')} frame terdeklarasi (${stats.multiplier}×)` + (converted ? ' · HEVC dikonversi ke H.264 (re-encode)' : ' · H.264 asli');
+    $('resultInfo').textContent = `${formatBytes(blob.size)} · ${stats.original_frames.toLocaleString('id-ID')} frame asli → ${stats.declared_frames.toLocaleString('id-ID')} frame terdeklarasi (${stats.multiplier}×)` + (converted ? ' · HEVC dikonversi ke H.264 (re-encode)' : normalizedMov ? ' · MOV → MP4 (video tanpa re-encode)' : ' · H.264 asli');
     result.classList.remove('hidden');
-    setStatus('Transformasi selesai', converted ? 'Simpan hasilnya lalu upload manual ke TikTok. Perhatikan: konversi HEVC ke H.264 meng-encode ulang video.' : 'Simpan file lalu unggah secara manual lewat aplikasi TikTok.', 100);
+    setStatus('Transformasi selesai', converted ? 'Simpan hasilnya lalu upload manual ke TikTok. HEVC di-encode ulang ke H.264.' : normalizedMov ? 'Simpan hasilnya lalu unggah manual ke TikTok. Video H.264 tidak di-encode ulang.' : 'Simpan file lalu unggah secara manual lewat aplikasi TikTok.', 100);
   } catch (error) {
     console.error(error);
     const message = String(error?.message || error).replace(/^PythonError:\s*/, '').slice(0, 350);
-    setStatus('Transformasi gagal', `${message} File HEVC akan dikonversi otomatis; jika tetap gagal, struktur MP4 mungkin belum didukung.`, 0);
+    setStatus('Transformasi gagal', `${message} MOV/HEVC diproses melalui FFmpeg; jika tetap gagal, struktur atau codec video mungkin belum didukung.`, 0);
   } finally {
     try { const py = await pyodidePromise; py.FS.unlink(inputPath); } catch {}
     try { const py = await pyodidePromise; py.FS.unlink(outputPath); } catch {}
