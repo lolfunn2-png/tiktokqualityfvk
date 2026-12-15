@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#101114" />
+  <meta name="description" content="Browser port dari tiktok-quality untuk memproses metadata MP4 secara lokal sebelum upload TikTok." />
+  <title>TikTok Quality — Browser</title>
+</head>
+<body>
+  <div id="app">
+    <header class="topbar"><div class="brand-mark">TQ</div><div><p class="eyebrow">BROWSER EDITION</p><h1>TikTok Quality</h1></div></header>
+    <main>
+      <section class="intro"><p class="eyebrow">ORIGINAL METADATA METHOD</p><h2>Prepare video for<br /><span>TikTok upload.</span></h2><p class="subtext">Port browser dari metode tiktok-quality: mengubah struktur metadata MP4 dan menambahkan filler NALU. Tidak melakukan re-encode video.</p></section>
+      <section class="panel">
+        <label class="dropzone" for="videoInput" id="dropzone"><span class="upload-icon">↑</span><strong>Pilih video MP4</strong><span class="muted">Utamakan MP4 H.264 / AVC. File diproses di perangkat.</span><span class="choose">Pilih dari perangkat</span></label>
+        <input id="videoInput" type="file" accept="video/mp4,.mp4,.m4v" hidden />
+        <div id="fileInfo" class="file-info hidden"></div>
+        <div class="settings">
+          <div class="setting-heading"><span>Transformasi metadata</span><span class="tag">METODE ASLI</span></div>
+          <label for="multiplier">Frame count multiplier</label>
+          <select id="multiplier"><option value="5">5× · lebih ringan</option><option value="10" selected>10× · default repositori</option><option value="15">15× · lebih besar</option><option value="20">20× · maksimum</option></select>
+          <p class="hint">Multiplier mengubah jumlah frame yang dideklarasikan lewat filler NALU. Ini bukan interpolasi atau penambahan frame visual asli.</p>
+        </div>
+        <button id="convertBtn" class="primary" disabled>Proses dengan metode TikTok Quality</button>
+        <div id="statusArea" class="status-area hidden" aria-live="polite"><div class="status-row"><span id="statusText">Menyiapkan…</span><span id="percent">0%</span></div><div class="progress"><div id="progressBar"></div></div><p id="statusDetail" class="hint"></p></div>
+        <div id="result" class="result hidden"><div class="success-mark">✓</div><div class="result-copy"><strong>File hasil transformasi siap</strong><span id="resultInfo" class="muted"></span></div><a id="downloadBtn" class="download" download="tiktok-quality.mp4">Simpan MP4</a></div>
+      </section>
+      <section class="steps"><h3>Setelah diproses</h3><ol><li>Simpan MP4 hasil transformasi ke perangkat.</li><li>Buka aplikasi TikTok dan pilih file hasil tadi dari galeri.</li><li>Aktifkan opsi unggahan berkualitas tinggi jika tersedia.</li></ol></section>
+      <aside class="notice"><strong>Penting — baca sebelum mencoba</strong><p>Ini adalah eksperimen metadata yang sama jenisnya dengan repositori asal, bukan peningkat kualitas gambar. 30 FPS tidak berubah menjadi 60 FPS sungguhan dan resolusi tidak bertambah. TikTok dapat mengabaikan trik ini, memproses ulang file, atau menolak hasilnya. Karena sampel ghost memang bukan frame visual normal, beberapa pemutar video dapat menampilkan peringatan atau gagal memutarnya. Gunakan salinan video, uji dengan klip non-pribadi, dan simpan file asli. Dukungan file bergantung pada struktur MP4; file HEVC/H.265, variable frame rate, atau MP4 tertentu bisa gagal. Pemrosesan Python/WebAssembly dapat berat di ponsel.</p></aside>
+    </main>
+    <footer>Local processing via Pyodide · No TikTok login · Based on BastienGimbert/tiktok-quality (MIT)</footer>
+  </div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
