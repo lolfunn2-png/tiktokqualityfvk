@@ -1,4 +1,5 @@
 import './style.css';
+import { FFmpeg } from '@ffmpeg/ffmpeg';
 
 const $ = (id) => document.getElementById(id);
 const input = $('videoInput');
@@ -82,20 +83,38 @@ async function loadPython() {
   })().catch(error => { pyodidePromise = null; throw error; });
   return pyodidePromise;
 }
+async function fetchAsBlobURL(url, mimeType, label, start, end) {
+  setStatus('Mengunduh komponen FFmpeg…', `${label}: menghubungi CDN. Jangan tutup halaman.`, start);
+  const response = await fetch(url, { mode: 'cors', cache: 'force-cache' });
+  if (!response.ok || !response.body) throw new Error(`Unduhan ${label} gagal (HTTP ${response.status}). Coba jaringan lain atau muat ulang halaman.`);
+  const total = Number(response.headers.get('content-length')) || 0;
+  const reader = response.body.getReader();
+  const chunks = []; let received = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value); received += value.length;
+    const detail = total ? `${label}: ${formatBytes(received)} / ${formatBytes(total)} diunduh.` : `${label}: ${formatBytes(received)} diunduh.`;
+    const progress = total ? start + (received / total) * (end - start) : start;
+    setStatus('Mengunduh komponen FFmpeg…', detail, progress);
+  }
+  return URL.createObjectURL(new Blob(chunks, { type: mimeType }));
+}
+
 async function loadFfmpeg() {
   if (ffmpegPromise) return ffmpegPromise;
   ffmpegPromise = (async () => {
-    setStatus('Menyiapkan konverter HEVC…', 'FFmpeg WebAssembly diunduh saat pertama kali diperlukan.', 8);
-    const { FFmpeg } = await import('https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.15/dist/esm/index.js');
-    const { toBlobURL } = await import('https://cdn.jsdelivr.net/npm/@ffmpeg/util@0.12.2/dist/esm/index.js');
+    setStatus('Memuat pustaka konverter…', 'Menyiapkan modul FFmpeg yang sudah disertakan dalam aplikasi.', 8);
     const ffmpeg = new FFmpeg();
     ffmpeg.on('progress', ({ progress }) => {
       if (busy) setStatus('Mengonversi HEVC ke H.264…', 'Sedang membuat salinan AVC agar metode metadata asli dapat memprosesnya.', 10 + Math.max(0, Math.min(1, progress)) * 22);
     });
     const base = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd';
-    const coreURL = await toBlobURL(`${base}/ffmpeg-core.js`, 'text/javascript');
-    const wasmURL = await toBlobURL(`${base}/ffmpeg-core.wasm`, 'application/wasm');
+    const coreURL = await fetchAsBlobURL(`${base}/ffmpeg-core.js`, 'text/javascript', 'FFmpeg core JS', 9, 11);
+    const wasmURL = await fetchAsBlobURL(`${base}/ffmpeg-core.wasm`, 'application/wasm', 'FFmpeg WebAssembly', 11, 29);
+    setStatus('Memuat mesin FFmpeg…', 'Unduhan selesai. Menyiapkan WebAssembly di memori perangkat; tahap ini bisa memerlukan waktu.', 30);
     await ffmpeg.load({ coreURL, wasmURL });
+    URL.revokeObjectURL(coreURL); URL.revokeObjectURL(wasmURL);
     return ffmpeg;
   })().catch(error => { ffmpegPromise = null; throw error; });
   return ffmpegPromise;
